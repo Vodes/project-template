@@ -32,6 +32,9 @@ packages = ["ffmpeg>=9.0.2-r2", "mkvtoolnix>=102.0"]
 [template]
 episode_glob = "" # Empty discovers numbered folders and recognized specials.
 output_glob = "* - S01E$ep$ *.mkv"
+episode_title = "[$group$] $show$ - S01E$ep$"
+special_title = "[$group$] $show$ - $ep$"
+batch_title = "[$group$] $show$ S01"
 torrent_dir = "torrents"
 trackers = [
     "https://tracker.nekobt.to/api/tracker/public/announce",

@@ -53,11 +53,11 @@ def _upload_response(response: Any, service: str) -> dict[str, Any]:
         raise
 
 
-def _nyaa(torrent: Path, config: Mapping[str, Any], *, env_file: str | Path = ".env") -> str:
+def _nyaa(torrent: Path, config: Mapping[str, Any], *, title: str | None = None, env_file: str | Path = ".env") -> str:
     username = _credential("NYAA_USERNAME", env_file=env_file)
     password = _credential("NYAA_PASSWORD", env_file=env_file)
     fields = {
-        "name": config.get("name", torrent.stem),
+        "name": config.get("name", title if title is not None else torrent.stem),
         "category": config.get("category", "1_2"),
         "information": config.get("information", ""),
         "description": config.get("description", ""),
@@ -86,14 +86,14 @@ def _nyaa(torrent: Path, config: Mapping[str, Any], *, env_file: str | Path = ".
     raise UploadError("Nyaa did not return the uploaded torrent's URL or ID; check the site before retrying.")
 
 
-def _nekobt(torrent: Path, config: Mapping[str, Any], *, env_file: str | Path = ".env") -> str:
+def _nekobt(torrent: Path, config: Mapping[str, Any], *, title: str | None = None, env_file: str | Path = ".env") -> str:
     key = _credential("NEKOBT_API_KEY", env_file=env_file)
     level = config.get("level")
     if type(level) is not int or not -1 <= level <= 3:
         raise UploadError("Set nekoBT's subtitle level to an integer from -1 to 3 in muxtools.toml.")
     fields: dict[str, Any] = {
         "torrent": base64.b64encode(torrent.read_bytes()).decode("ascii"),
-        "title": config.get("title", torrent.stem),
+        "title": config.get("title", title if title is not None else torrent.stem),
         "category": 1,
         "video_type": config.get("video_type"),
         "video_codec": config.get("video_codec"),
@@ -158,10 +158,11 @@ def _nekobt(torrent: Path, config: Mapping[str, Any], *, env_file: str | Path = 
     return f"https://nekobt.to/torrents/{data['id']}"
 
 
-def upload_torrent(torrent_path: Path, site: str, config: Mapping[str, Any], *, env_file: str | Path = ".env") -> str:
+def upload_torrent(torrent_path: Path, site: str, config: Mapping[str, Any], *, title: str | None = None, env_file: str | Path = ".env") -> str:
     """Upload one existing torrent and return its public URL.
 
     ``config`` contains the chosen tracker's settings, excluding credentials.
+    A tracker-specific name or title overrides ``title``, which defaults to the torrent filename.
     ``env_file`` supplies fallback credentials when they are not in the environment.
     A timeout or interrupted connection can leave an upload's status uncertain;
     check the tracker before retrying.
@@ -170,7 +171,7 @@ def upload_torrent(torrent_path: Path, site: str, config: Mapping[str, Any], *, 
     if not torrent.is_file():
         raise UploadError(f"Torrent file does not exist: {torrent}")
     if site == "nyaa":
-        return _nyaa(torrent, config, env_file=env_file)
+        return _nyaa(torrent, config, title=title, env_file=env_file)
     if site == "nekobt":
-        return _nekobt(torrent, config, env_file=env_file)
+        return _nekobt(torrent, config, title=title, env_file=env_file)
     raise UploadError(f"Unknown tracker: {site}")

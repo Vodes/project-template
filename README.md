@@ -5,25 +5,21 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
 ## Setup
 
 1. Create a repository from this template and [install uv](https://docs.astral.sh/uv/getting-started/installation/).
-2. Open a terminal in the project folder and install the project and its
-   configured muxtools binaries:
+2. Open a terminal in the project folder and install the project and its muxtools binaries:
 
    ```sh
    uv sync
    uv run mt bin sync
    ```
 
-3. In `muxtools.toml`, set `show_name` and `group` in `[muxtools]`.
-   Adjust paths and subtitle settings if needed. `$group$`, `$show$`, `$ep$`,
-   and `$crc32$` in `out_name` are muxtools tokens.
-4. Put source videos in `video/` and each episode's ASS files in a root folder
-   such as `01/` or `02/`. For example:
+3. In `muxtools.toml`, set `show_name` and `group` under `[muxtools]`.
+4. Put source videos in `video/` and each episode's ASS files in a root folder:
 
    ```text
    project/
    ├── 01/dialogue.ass
    ├── 02/dialogue.ass
-   ├── NCOP1/                 # ASS files are optional for specials
+   ├── NCOP1/                 # Subtitles are optional for specials
    ├── fonts/MyFont.ttf
    └── video/
        ├── Example Show - S01E01.mkv
@@ -31,43 +27,31 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
        └── Example Show - NCOP1.mkv
    ```
 
-   The default `video_glob` matches filenames ending exactly in
-   ` - S01E01.mkv`, ` - S01E02.mkv`, and so on; change it in `muxtools.toml`
-   for other names.
+The default `video_glob` matches filenames ending in ` - S01E01.mkv`,
+` - S01E02.mkv`, and so on.<br>
+Change it in `muxtools.toml` for other filenames.<br>
+Specials use their own `video_glob`, `out_name`, `mkv_title_naming`, and
+`output_glob` under `[muxtools.specials]`.
 
-`episode_format = "02d"` formats numeric arguments such as `1` and `01` as
-`01` for the folder name and `$ep$`. Use `"03d"` for `001` folders. Discovered
-numeric folders must match this format. For season 2, change `S01E` to `S02E`
-in `[muxtools]`'s `video_glob`, `out_name`, and `mkv_title_naming`, and
-in `[template]`'s `output_glob`.
-Specials have their own `patterns`, `video_glob`, `out_name`,
-`mkv_title_naming`, and `output_glob` under `[muxtools.specials]`.
-Patterns recognize folders during wildcard discovery; any explicitly selected
-nonnumeric identifier is treated as a special. Adjust these settings for your
-folder and filename conventions. Specials without ASS files can be muxed.
+`episode_format = "02d"` formats `1` and `01` as `01` for the folder name and
+`$ep$`.<br>
+Use `"03d"` for `001` folders. Discovered numeric folders must match the format.
 
-The default `mux.py` merges all matching ASS files into one track in path
-order, so keep backups and alternate tracks outside the matching files. It
-keeps the source video and audio, removes its subtitles, and adds a subtitle
-track when matching ASS files exist. It collects project fonts without searching
-system fonts. Source attachments are stripped, so put
-needed fonts under the project folder. Edit `mux.py` for different tracks,
-chapters, or subtitle processing.
+For season 2, change `S01E` to `S02E` in `[muxtools]`'s `video_glob`,
+`out_name`, and `mkv_title_naming`, and in `[template]`'s `output_glob` and
+`episode_title`. Change `S01` to `S02` in `batch_title` too.
 
-## Commands
+## Muxing
 
-Run commands from the project folder:
-
-For the first episode, run `uv run mux 1`, review its font warnings and play
-the resulting file, then run `uv run torrent 1`. After configuring uploads, use
-`uv run upload 1` for that torrent. Use combined release commands for later
-episodes if desired.
+For your first episode, run `uv run mux 1`, review the font warnings, and play
+the result.<br>
+Then run `uv run torrent 1` to create its torrent.
 
 ```sh
 uv run mux 1                 # Mux one episode
 uv run mux 1 2               # Mux selected episodes
 uv run mux NCOP1             # Mux one special
-uv run mux '*'               # Mux discovered episodes
+uv run mux '*'               # Mux all discovered episodes
 uv run torrent 1             # Torrent one existing mux
 uv run torrent '*'           # Torrent the entire output folder
 uv run upload 1              # Upload an existing episode torrent
@@ -78,17 +62,27 @@ uv run release 1 2           # Mux, torrent, and upload each episode separately
 uv run release '*'           # Mux all discovered episodes and upload one batch
 ```
 
-Quote `'*'` so your shell does not expand it. By default, discovery includes
-numbered root folders and recognized special folders. For `mux '*'` and
-`release '*'`, recognized specials without matching videos are reported and
-skipped. `upload '*'` does not require videos, but each discovered folder must
-have an existing torrent. Set a nonempty `[template].episode_glob` to
-choose other folders; their videos are checked when muxing. Do not combine
-`'*'` with individual episodes.
+Quote `'*'` so your shell does not expand it; don't combine it with episode
+identifiers.<br>
+By default, discovery includes numbered folders and specials
+matching `[muxtools.specials].patterns`.
 
-Individual and batch muxes use the same layout. Numbered episodes go directly
-in `out_dir`, names starting with `NC` (case-insensitive) go in `Extras`, and
-other nonnumeric specials go in `Specials`:
+For `mux '*'` and `release '*'`, recognized specials without matching videos
+are reported and skipped.<br>
+`upload '*'` doesn't need videos, but each discovered folder must have a torrent.<br>
+Set `[template].episode_glob` to choose other folders; their videos are checked
+when muxing. Any explicitly selected nonnumeric identifier is treated as a special.
+
+Matching ASS files are merged in path order, so keep backups and alternate
+tracks outside the matching files.<br>
+The default `mux.py` keeps source video and
+audio, removes source subtitles and attachments, and adds a subtitle track when
+ASS files exist.<br>
+Put needed fonts in the project folder; system fonts aren't searched.
+
+## Output and batch torrents
+
+Individual and batch muxes use the same layout:
 
 ```text
 premux/
@@ -97,46 +91,73 @@ premux/
 └── Specials/[Group] Example Show - OVA1 [CRC].mkv
 ```
 
-Change `nc_folder` and `folder` in `[muxtools.specials]` to choose other
-folder names relative to `out_dir`. If you already have specials in the root,
-move them to the corresponding folder before creating individual torrents.
-**Batch torrents use the entire `out_dir` as-is**, including old files and
-extras. Check it before using `torrent '*'`
-or `release '*'`. Set `out_dir` to the desired batch folder name before muxing,
-for example `out_dir = "[Group] Example Show Batch"`; that folder name becomes
-the default torrent title. Torrents go to `torrents/` by default and are not
-overwritten. Batch folders must contain non-empty data and cannot contain
-symbolic links.
+Numbered episodes go in `out_dir`, `NC*` specials go in `Extras`, and other
+specials go in `Specials`.<br>
+Change `nc_folder` and `folder` under
+`[muxtools.specials]` to use different folder names.
 
-## Torrents and uploads
+**A batch torrent contains every file in `out_dir`, including old or extra
+files.** Check the folder before running `torrent '*'` or `release '*'`.
 
-Configure `trackers` in `[template]`. If you change either `out_name`,
-update its corresponding `output_glob` to match exactly one mux; it must
-contain `$ep$`.
-This is a filename glob, so square brackets are special: use `*` around a CRC
-or escape the brackets. `$ep$` in video and output patterns is the formatted
-folder name.
+Set `out_dir` before muxing to choose the batch folder and torrent name, for
+example `out_dir = "[Group] Example Show Batch"`.<br>
+Torrents go to `torrents/` by default and aren't overwritten.<br>
+The torrent folder must be outside `out_dir`;
+batch folders must contain non-empty data and cannot contain links or junctions.
 
-Uploads are disabled by default. Set `upload_sites = ["nyaa", "nekobt"]` (or
-just the site you use) in `[template]`, and configure metadata in
-`[template.nyaa]` and `[template.nekobt]`. nekoBT requires a subtitle
-`level` ([level guide](https://wiki.nekobt.to/info/sub-levels/));
-Nyaa uploads are hidden by default. Copy `.env.example` to `.env` and fill in
-the credentials for your sites. `.env` is ignored by Git; existing shell
-environment variables take precedence. Quote values containing spaces or `#`;
-inside quotes, write `\\` for a literal backslash. `${...}` is not expanded.
+If you change either `out_name`, update its corresponding `output_glob` to
+match exactly one mux.<br>
+The glob must contain `$ep$`; use `*` around a CRC or
+escape square brackets, which have special meaning in globs.
 
-nekoBT checks uploads first. Review reported warnings before setting
-`ignore_warnings = true`. Uploads stop on failure; successful uploads remain
-on their sites. If an upload times out or returns a server error, check the
-tracker before retrying, then seed the torrent with your torrent client.
-For example, if `release 1 2` uploaded episode 1 to Nyaa but failed on nekoBT
-before starting episode 2, check both sites. If episode 1 is missing on nekoBT,
-run `uv run upload 1 --site nekobt`, then `uv run release 2`.
+## Uploads
+
+Uploads are disabled by default:
+
+1. Set `upload_sites` under `[template]` to `["nyaa"]`, `["nekobt"]`, or
+   `["nyaa", "nekobt"]` for both.
+2. Configure metadata under `[template.nyaa]` and `[template.nekobt]`.
+   Nyaa uploads are hidden by default; nekoBT requires a subtitle
+   `level` ([level guide](https://wiki.nekobt.to/info/sub-levels/)).
+3. Copy `.env.example` to `.env` and fill in your credentials.
+
+`.env` is ignored by Git, and existing environment variables take precedence.<br>
+Quote values containing spaces or `#`; inside quotes, `\\` means a literal
+backslash. `${...}` is not expanded.
+
+Set `episode_title`, `special_title`, and `batch_title` under `[template]` to
+choose upload titles for both sites. For example:
+
+```toml
+batch_title = "[$group$] $show$ S01 v2 (BD 1080p HEVC) [Dual Audio] | Sorcery Fight S1"
+```
+
+Title tokens use string values from `[muxtools]`: `$show$` uses `show_name`,
+`$group$` uses `group`, and `$ep$` is available for episodes and specials.<br>
+Put tokens directly in the title; settings containing other tokens cannot be
+used.<br>
+Media, CRC, and TMDB metadata are not filled in automatically; unknown
+tokens stop the upload.
+
+`upload '*'` uses individual titles; `release '*'` uses the batch title.<br>
+With `upload --file`, folder torrents use the batch title and single-file
+torrents use their filename.<br>
+Set `name` in `[template.nyaa]` or `title` in
+`[template.nekobt]` to override the shared title for that site.
+
+nekoBT checks uploads first. Resolve any warnings or set
+`ignore_warnings = true` to upload despite them.
+
+Uploads stop on failure; successful uploads remain on their sites.<br>
+After a timeout or server error, check the site before retrying, then seed once
+the upload is confirmed.<br>
+For example, use `uv run upload 1 --site nekobt` to retry
+only episode 1 on nekoBT.
 
 ## Customization and help
 
-Edit `mux.py` to use muxtools directly or the included helpers:
+Edit `mux.py` for different tracks, chapters, or subtitle processing. The
+included helpers can find files or extract a subtitle track:
 
 ```python
 from release_tools import extract_subtitle, find_file, find_files
@@ -146,9 +167,10 @@ signs = find_files("*signs*.ass", dir=setup.episode)
 subtitle = extract_subtitle(video, lang="en")
 ```
 
-`find_file` requires one match; `find_files` requires at least one. See the
-helper docstrings for options, including `get_env_attr` for `.env` values. Run
-`uv run fansub --help` or `uv run torrent --help` for command options.
+`find_file` requires one match; `find_files` requires at least one.<br>
+See the helper docstrings for options. `get_env_attr` can read `.env` values.
+
+Run `uv run fansub --help` or `uv run torrent --help` for command options.
 
 - [Muxtools guide and examples](https://muxtools.vodes.pw/)
 - [Muxtools binary management](https://muxtools.vodes.pw/guide/binary-management/)

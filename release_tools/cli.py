@@ -15,11 +15,12 @@ from uuid import uuid4
 
 from cyclopts import App
 from muxtools.config import discover_config
-from torf import TorfError
+from torf import TorfError, Torrent
 
 from .env import get_env_attr
 from .episodes import is_special, output_dir_for
 from .files import find_files
+from .titles import render_title
 from .torrent import check_torrent_destination, create_torrent, find_episode_output, find_episode_torrent
 from .upload import upload_torrent
 
@@ -217,10 +218,20 @@ def selected_sites(config: dict[str, Any], sites: list[str] | None) -> list[str]
     return list(selected)
 
 
-def publish(path: Path, sites: list[str], config: dict[str, Any]) -> None:
+def _uses_shared_title(config: dict[str, Any], sites: list[str], key: str) -> bool:
+    return key in config and any(("name" if site == "nyaa" else "title") not in config.get(site, {}) for site in sites)
+
+
+def _shared_title(config: dict[str, Any], mux_config: dict[str, Any], sites: list[str], key: str, episode: str | None = None) -> str | None:
+    if not _uses_shared_title(config, sites, key):
+        return None
+    return render_title(config[key], mux_config, episode)
+
+
+def publish(path: Path, sites: list[str], config: dict[str, Any], *, title: str | None = None) -> None:
     for site in sites:
         print(f"Uploading {path.name} to {site}...", flush=True)
-        url = upload_torrent(path, site, config.get(site, {}), env_file=ROOT / ".env")
+        url = upload_torrent(path, site, config.get(site, {}), title=title, env_file=ROOT / ".env")
         print(f"Uploaded to {site}: {url}", flush=True)
 
 
@@ -255,6 +266,7 @@ def upload(episodes: list[str] | None = None, *, file: Path | None = None, site:
     --site may be repeated to override the configured upload sites.
     """
     mux_config, config = settings()
+    chosen: list[str] = []
     if file is not None:
         if episodes:
             raise ValueError("Use episode identifiers or --file, not both.")
@@ -270,8 +282,15 @@ def upload(episodes: list[str] | None = None, *, file: Path | None = None, site:
         if not path.is_file():
             raise ValueError(f"Torrent file does not exist: {path}")
     sites = selected_sites(config, site)
-    for path in paths:
-        publish(path, sites, config)
+    if file is not None:
+        title = None
+        if _uses_shared_title(config, sites, "batch_title") and Torrent.read(file).mode == "multifile":
+            title = _shared_title(config, mux_config, sites, "batch_title")
+        titles = [title]
+    else:
+        titles = [_shared_title(config, mux_config, sites, "special_title" if is_special(ep) else "episode_title", ep) for ep in chosen]
+    for path, title in zip(paths, titles):
+        publish(path, sites, config, title=title)
 
 
 @app.command
@@ -286,17 +305,21 @@ def release(episodes: list[str], *, site: list[str] | None = None) -> None:
     torrent_dir = ROOT / config["torrent_dir"]
     batch = episodes == ["*"]
     if batch:
+        titles = [_shared_title(config, mux_config, sites, "batch_title")]
+    else:
+        titles = [_shared_title(config, mux_config, sites, "special_title" if is_special(ep) else "episode_title", ep) for ep in chosen]
+    if batch:
         check_torrent_destination(ROOT / mux_config["out_dir"], torrent_dir)
-    for episode in chosen:
+    for index, episode in enumerate(chosen):
         print(f"Muxing {episode}...", flush=True)
         output = mux_episode(episode)
         print(f"Created {output}", flush=True)
         if not batch:
             path = create_torrent(output, torrent_dir, config["trackers"])
-            publish(path, sites, config)
+            publish(path, sites, config, title=titles[index])
     if batch:
         path = create_torrent(ROOT / mux_config["out_dir"], torrent_dir, config["trackers"])
-        publish(path, sites, config)
+        publish(path, sites, config, title=titles[0])
 
 
 def _run(command: App) -> None:
