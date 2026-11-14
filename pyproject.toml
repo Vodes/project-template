@@ -30,17 +30,28 @@ dev = ["ruff>=0.6.5", "pyrefly>=1.3.2"]
 # Settings understood by muxtools. Project-specific values are available on Setup too.
 [tool.muxtools]
 show_name = "Example Show"
+group = "Group"
 episode_format = "02d" # Python format specifier: 1 becomes 01.
 out_dir = "premux"
-out_name = "[Group] $show$ - S01E$ep$ [$crc32$]"
+# Update these names and the output_glob below for your season.
+out_name = "[$group$] $show$ - S01E$ep$ [$crc32$]"
 mkv_title_naming = "$show$ - S01E$ep$"
 clean_work_dirs = true
 debug = false
 video_dir = "video"
-video_glob = "* - S01E$ep$.mkv"
-subtitle_glob = "*.ass"
+video_glob = "* - S01E$ep$.mkv" # Matches source filenames.
+subtitle_glob = "*.ass" # Matching subtitles are merged.
 subtitle_name = "English"
 subtitle_language = "en"
+
+[tool.muxtools.specials]
+patterns = ["NC*", "OVA*", "SP*"]
+folder = "Specials" # Relative to out_dir; used for non-NC specials.
+nc_folder = "Extras" # Relative to out_dir; used for NC* specials.
+video_glob = "* - $ep$.mkv"
+out_name = "[$group$] $show$ - $ep$ [$crc32$]"
+mkv_title_naming = "$show$ - $ep$"
+output_glob = "* - $ep$ *.mkv"
 
 [tool.muxtools.binaries]
 prefer = "global"
@@ -48,7 +59,7 @@ packages = ["ffmpeg>=9.0.2-r2", "mkvtoolnix>=102.0"]
 
 # Settings for the project commands.
 [tool.template]
-episode_glob = "[0-9]*"
+episode_glob = "" # Empty discovers numbered folders and recognized specials.
 output_glob = "* - S01E$ep$ *.mkv"
 torrent_dir = "torrents"
 trackers = [

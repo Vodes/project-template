@@ -5,13 +5,13 @@ from pathlib import Path
 from muxtools import GlobSearch
 
 
-def find_files(pattern: str, *, dir: str | Path = ".") -> list[Path]:
-    """Return matching files in path order; raise FileNotFoundError if none match."""
+def find_files(pattern: str, *, dir: str | Path = ".", required: bool = True) -> list[Path]:
+    """Return matching files in path order; raise if required and none match."""
     matches = sorted(
         (path for path in GlobSearch(pattern, allow_multiple=True, dir=dir, recursive=False).paths if path.is_file()),
         key=lambda path: (str(path).casefold(), str(path)),
     )
-    if not matches:
+    if required and not matches:
         raise FileNotFoundError(f"No files found in {dir} matching {pattern!r}.")
     return matches
 

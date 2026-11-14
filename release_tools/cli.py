@@ -6,7 +6,9 @@ import importlib.util
 import os
 import sys
 import tomllib
+from fnmatch import fnmatchcase
 from functools import cache
+from glob import escape
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
@@ -15,7 +17,9 @@ from cyclopts import App
 from torf import TorfError
 
 from .env import get_env_attr
-from .torrent import create_torrent, find_episode_output, find_episode_torrent
+from .episodes import is_special, output_dir_for
+from .files import find_files
+from .torrent import check_torrent_destination, create_torrent, find_episode_output, find_episode_torrent
 from .upload import upload_torrent
 
 
@@ -75,7 +79,14 @@ def settings() -> tuple[dict[str, Any], dict[str, Any]]:
     return tool["muxtools"], tool["template"]
 
 
-def episodes_for(values: list[str], pattern: str, episode_format: str = "02d") -> list[str]:
+def episodes_for(
+    values: list[str],
+    pattern: str,
+    episode_format: str = "02d",
+    *,
+    mux_config: dict[str, Any] | None = None,
+    require_special_video: bool = True,
+) -> list[str]:
     if not isinstance(episode_format, str):
         raise ValueError("episode_format must be a Python integer format specifier, such as '02d'.")
     try:
@@ -91,14 +102,43 @@ def episodes_for(values: list[str], pattern: str, episode_format: str = "02d") -
         if values != ["*"]:
             raise ValueError("'*' cannot be combined with individual episodes.")
         discovered = True
-        values = sorted(path.name for path in ROOT.glob(pattern) if path.is_dir() and path.parent == ROOT)
+        values = []
+        specials = (mux_config or {}).get("specials")
+        for path in ROOT.glob(pattern or "*"):
+            if not path.is_dir() or path.parent != ROOT:
+                continue
+            if (
+                is_special(path.name)
+                and specials is not None
+                and any(fnmatchcase(path.name.casefold(), item.casefold()) for item in specials.get("patterns", ["NC*", "OVA*", "SP*"]))
+            ):
+                if not require_special_video:
+                    values.append(path.name)
+                    continue
+                video_glob = specials.get("video_glob", (mux_config or {}).get("video_glob", "* - $ep$.mkv"))
+                video_glob = video_glob.replace("$ep$", escape(path.name))
+                video_dir = ROOT / (mux_config or {}).get("video_dir", "video")
+                try:
+                    find_files(video_glob, dir=video_dir)
+                except FileNotFoundError:
+                    print(f"Skipping {path.name}: no video found in {video_dir} matching {video_glob!r}.", flush=True)
+                else:
+                    values.append(path.name)
+            elif pattern or not is_special(path.name):
+                values.append(path.name)
+        values.sort()
         if not values:
+            if not pattern:
+                if specials is not None:
+                    special_folders = "special folders with matching videos" if require_special_video else "recognized special folders"
+                    raise ValueError(f"No numbered episode folders or {special_folders} found in {ROOT}.")
+                raise ValueError(f"No numbered episode folders found in {ROOT}.")
             raise ValueError(f"No episode folders match {pattern!r} in {ROOT}.")
     normalized = []
     for episode in values:
         if not episode or episode in (".", "..") or Path(episode).name != episode or "/" in episode or "\\" in episode:
             raise ValueError(f"Invalid episode identifier: {episode!r}")
-        if episode.isascii() and episode.isdecimal():
+        if not is_special(episode):
             try:
                 formatted = format(int(episode), episode_format)
             except ValueError as exc:
@@ -108,13 +148,27 @@ def episodes_for(values: list[str], pattern: str, episode_format: str = "02d") -
             normalized.append(formatted)
         else:
             normalized.append(episode)
-    if len(normalized) != len(set(normalized)):
+    if discovered:
+        seen: dict[str, str] = {}
+        for original, formatted in zip(values, normalized):
+            if formatted in seen:
+                raise ValueError(
+                    f"Episode folders {seen[formatted]!r} and {original!r} both normalize to {formatted!r} for episode_format {episode_format!r}."
+                )
+            seen[formatted] = original
+    elif len(normalized) != len(set(normalized)):
         raise ValueError("An episode was specified more than once.")
     if discovered:
         for original, formatted in zip(values, normalized):
             if original != formatted:
                 raise ValueError(f"Episode folder {original!r} must be named {formatted!r} for episode_format {episode_format!r}.")
     return normalized
+
+
+def _output_glob(episode: str, mux_config: dict[str, Any], config: dict[str, Any]) -> str:
+    if is_special(episode):
+        return mux_config.get("specials", {}).get("output_glob", config["output_glob"])
+    return config["output_glob"]
 
 
 def selected_sites(config: dict[str, Any], sites: list[str] | None) -> list[str]:
@@ -146,7 +200,7 @@ def publish(path: Path, sites: list[str], config: dict[str, Any]) -> None:
 def mux(episodes: list[str]) -> None:
     """Mux episode folders. Use '*' to mux every discovered episode."""
     mux_config, config = settings()
-    for episode in episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d")):
+    for episode in episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d"), mux_config=mux_config):
         print(f"Muxing {episode}...", flush=True)
         print(f"Created {mux_episode(episode)}", flush=True)
 
@@ -160,7 +214,9 @@ def torrent(episode: str) -> None:
         source = out_dir
     else:
         episode = episodes_for([episode], config["episode_glob"], mux_config.get("episode_format", "02d"))[0]
-        source = find_episode_output(episode, out_dir, config["output_glob"])
+        source = find_episode_output(
+            episode, output_dir_for(episode, out_dir, mux_config.get("specials", {})), _output_glob(episode, mux_config, config)
+        )
     create_torrent(source, ROOT / config["torrent_dir"], config["trackers"])
 
 
@@ -171,14 +227,21 @@ def upload(episodes: list[str] | None = None, *, file: Path | None = None, site:
     --site may be repeated to override the configured upload sites.
     """
     mux_config, config = settings()
-    sites = selected_sites(config, site)
     if file is not None:
         if episodes:
             raise ValueError("Use episode identifiers or --file, not both.")
         paths = [file]
     else:
-        chosen = episodes_for(episodes or [], config["episode_glob"], mux_config.get("episode_format", "02d"))
-        paths = [find_episode_torrent(ep, ROOT / config["torrent_dir"], config["output_glob"]) for ep in chosen]
+        if not episodes:
+            raise ValueError("Specify episode identifiers, '*' for all episodes, or --file for a torrent.")
+        chosen = episodes_for(
+            episodes, config["episode_glob"], mux_config.get("episode_format", "02d"), mux_config=mux_config, require_special_video=False
+        )
+        paths = [find_episode_torrent(ep, ROOT / config["torrent_dir"], _output_glob(ep, mux_config, config)) for ep in chosen]
+    for path in paths:
+        if not path.is_file():
+            raise ValueError(f"Torrent file does not exist: {path}")
+    sites = selected_sites(config, site)
     for path in paths:
         publish(path, sites, config)
 
@@ -190,10 +253,12 @@ def release(episodes: list[str], *, site: list[str] | None = None) -> None:
     --site may be repeated to override the configured upload sites.
     """
     mux_config, config = settings()
-    chosen = episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d"))
+    chosen = episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d"), mux_config=mux_config)
     sites = selected_sites(config, site)
     torrent_dir = ROOT / config["torrent_dir"]
     batch = episodes == ["*"]
+    if batch:
+        check_torrent_destination(ROOT / mux_config["out_dir"], torrent_dir)
     for episode in chosen:
         print(f"Muxing {episode}...", flush=True)
         output = mux_episode(episode)

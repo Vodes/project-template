@@ -32,6 +32,14 @@ def find_episode_torrent(episode: str, torrent_dir: Path | str, output_glob: str
     return find_file(_episode_pattern(episode, output_glob) + ".torrent", dir=torrent_dir)
 
 
+def check_torrent_destination(source: Path | str, torrent_dir: Path | str, *, overwrite: bool = False) -> Path:
+    """Return the torrent path, rejecting an existing file unless overwriting."""
+    destination = Path(torrent_dir).resolve() / f"{Path(source).resolve().name}.torrent"
+    if destination.exists() and not overwrite:
+        raise FileExistsError(f"Torrent already exists: {destination}")
+    return destination
+
+
 def create_torrent(
     source: Path | str,
     torrent_dir: Path | str,
@@ -53,9 +61,7 @@ def create_torrent(
     if source.is_dir() and torrent_dir.is_relative_to(source):
         raise ValueError("The torrent directory must be outside the batch output folder.")
 
-    destination = torrent_dir / f"{source.name}.torrent"
-    if destination.exists() and not overwrite:
-        raise FileExistsError(f"Torrent already exists: {destination}")
+    destination = check_torrent_destination(source, torrent_dir, overwrite=overwrite)
 
     files: list[Path] = []
     if source.is_dir():
