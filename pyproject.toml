@@ -1,0 +1,89 @@
+[project]
+name = "fansub-project"
+version = "0.1.0"
+description = "A muxtools fansubbing project"
+requires-python = ">=3.12"
+dependencies = [
+    "muxtools>=0.5.0,<0.6",
+    "cyclopts>=3.0",
+    "torf>=4.3,<5",
+]
+
+[project.scripts]
+fansub = "release_tools.cli:main"
+mux = "release_tools.cli:mux_main"
+torrent = "release_tools.cli:torrent_main"
+upload = "release_tools.cli:upload_main"
+release = "release_tools.cli:release_main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "release_tools"
+module-root = ""
+
+[dependency-groups]
+dev = ["ruff>=0.6.5", "pyrefly>=1.3.2"]
+
+# Settings understood by muxtools. Project-specific values are available on Setup too.
+[tool.muxtools]
+show_name = "Example Show"
+episode_format = "02d" # Python format specifier: 1 becomes 01.
+out_dir = "premux"
+out_name = "[Group] $show$ - S01E$ep$ [$crc32$]"
+mkv_title_naming = "$show$ - S01E$ep$"
+clean_work_dirs = true
+debug = false
+video_dir = "video"
+video_glob = "* - S01E$ep$.mkv"
+subtitle_glob = "*.ass"
+subtitle_name = "English"
+subtitle_language = "en"
+
+[tool.muxtools.binaries]
+prefer = "global"
+packages = ["ffmpeg>=9.0.2-r2", "mkvtoolnix>=102.0"]
+
+# Settings for the project commands.
+[tool.template]
+episode_glob = "[0-9]*"
+output_glob = "* - S01E$ep$ *.mkv"
+torrent_dir = "torrents"
+trackers = [
+    "https://tracker.nekobt.to/api/tracker/public/announce",
+    "udp://tracker.opentrackr.org:1337/announce",
+]
+upload_sites = [] # Set to ["nyaa"], ["nekobt"], or both to enable uploads.
+
+[tool.template.nyaa]
+category = "1_2" # Anime - English translated.
+hidden = true
+# description = "Release notes in Markdown"
+# information = "https://example.com/"
+
+[tool.template.nekobt]
+# Set this to your release's subtitle level (-1 to 3) before uploading.
+# level = 3
+audio_langs = "ja"
+fansub_langs = "en"
+# description = "Release notes in Markdown"
+# video_type = 7
+# video_codec = 2
+
+[tool.ruff]
+line-length = 150
+indent-width = 4
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["F", "E", "RUF012"]
+ignore = ["E722", "E501"]
+fixable = ["F541", "F401", "E712", "E711"]
+
+[tool.pyrefly]
+preset = "default"
+
+[tool.pyrefly.errors]
+redefinition = "ignore"

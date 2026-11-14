@@ -1,0 +1,241 @@
+"""Mux episodes, create torrents, and release your project."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import sys
+import tomllib
+from functools import cache
+from pathlib import Path
+from typing import Any, Callable
+from uuid import uuid4
+
+from cyclopts import App
+from torf import TorfError
+
+from .env import get_env_attr
+from .torrent import create_torrent, find_episode_output, find_episode_torrent
+from .upload import upload_torrent
+
+
+def _project_root() -> Path:
+    package_root = Path(__file__).resolve().parent.parent
+    if (package_root / "pyproject.toml").is_file():
+        return package_root
+    for directory in (Path.cwd(), *Path.cwd().parents):
+        path = directory / "pyproject.toml"
+        if path.is_file():
+            try:
+                with path.open("rb") as file:
+                    tool = tomllib.load(file).get("tool", {})
+            except (OSError, tomllib.TOMLDecodeError):
+                if (directory / "mux.py").is_file():
+                    return directory
+                continue
+            if "muxtools" in tool and "template" in tool:
+                return directory
+    return package_root
+
+
+ROOT = _project_root()
+
+
+def _version() -> str:
+    with (ROOT / "pyproject.toml").open("rb") as file:
+        return str(tomllib.load(file)["project"]["version"])
+
+
+app = App(help="Mux episodes and prepare or upload releases. Use '*' for all episodes.", version=_version)
+
+
+@cache
+def _mux_episode_function() -> Callable[[str], Path]:
+    name = f"_fansub_project_mux_{uuid4().hex}"
+    spec = importlib.util.spec_from_file_location(name, ROOT / "mux.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {ROOT / 'mux.py'}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[name]
+        raise
+    return module.mux_episode
+
+
+def mux_episode(episode: str) -> Path:
+    return _mux_episode_function()(episode)
+
+
+def settings() -> tuple[dict[str, Any], dict[str, Any]]:
+    with (ROOT / "pyproject.toml").open("rb") as file:
+        tool = tomllib.load(file)["tool"]
+    return tool["muxtools"], tool["template"]
+
+
+def episodes_for(values: list[str], pattern: str, episode_format: str = "02d") -> list[str]:
+    if not isinstance(episode_format, str):
+        raise ValueError("episode_format must be a Python integer format specifier, such as '02d'.")
+    try:
+        example = format(0, episode_format)
+    except ValueError as exc:
+        raise ValueError(f"Invalid episode_format {episode_format!r}: {exc}") from exc
+    if not example.isascii() or not example.isdecimal():
+        raise ValueError("episode_format must produce only ASCII digits.")
+    if not values:
+        raise ValueError("Specify episode folders, or '*' for all episodes.")
+    discovered = False
+    if "*" in values:
+        if values != ["*"]:
+            raise ValueError("'*' cannot be combined with individual episodes.")
+        discovered = True
+        values = sorted(path.name for path in ROOT.glob(pattern) if path.is_dir() and path.parent == ROOT)
+        if not values:
+            raise ValueError(f"No episode folders match {pattern!r} in {ROOT}.")
+    normalized = []
+    for episode in values:
+        if not episode or episode in (".", "..") or Path(episode).name != episode or "/" in episode or "\\" in episode:
+            raise ValueError(f"Invalid episode identifier: {episode!r}")
+        if episode.isascii() and episode.isdecimal():
+            try:
+                formatted = format(int(episode), episode_format)
+            except ValueError as exc:
+                raise ValueError(f"Cannot format episode {episode!r} with episode_format {episode_format!r}: {exc}") from exc
+            if not formatted.isascii() or not formatted.isdecimal():
+                raise ValueError("episode_format must produce only ASCII digits.")
+            normalized.append(formatted)
+        else:
+            normalized.append(episode)
+    if len(normalized) != len(set(normalized)):
+        raise ValueError("An episode was specified more than once.")
+    if discovered:
+        for original, formatted in zip(values, normalized):
+            if original != formatted:
+                raise ValueError(f"Episode folder {original!r} must be named {formatted!r} for episode_format {episode_format!r}.")
+    return normalized
+
+
+def selected_sites(config: dict[str, Any], sites: list[str] | None) -> list[str]:
+    selected = sites if sites else config.get("upload_sites", [])
+    if not selected:
+        raise ValueError("No upload sites selected. Set upload_sites in pyproject.toml or pass --site.")
+    if len(set(selected)) != len(selected) or any(site not in ("nyaa", "nekobt") for site in selected):
+        raise ValueError("Sites must be 'nyaa' and/or 'nekobt', without duplicates.")
+    for site in selected:
+        names = ("NYAA_USERNAME", "NYAA_PASSWORD") if site == "nyaa" else ("NEKOBT_API_KEY",)
+        missing = [name for name in names if not get_env_attr(name, env_file=ROOT / ".env")]
+        if missing:
+            raise ValueError(f"Missing credentials for {site}: {', '.join(missing)}. Set them in .env or the environment.")
+        if site == "nekobt":
+            level = config.get("nekobt", {}).get("level")
+            if type(level) is not int or not -1 <= level <= 3:
+                raise ValueError("Set nekoBT's subtitle level to an integer from -1 to 3 in pyproject.toml.")
+    return list(selected)
+
+
+def publish(path: Path, sites: list[str], config: dict[str, Any]) -> None:
+    for site in sites:
+        print(f"Uploading {path.name} to {site}...", flush=True)
+        url = upload_torrent(path, site, config.get(site, {}), env_file=ROOT / ".env")
+        print(f"Uploaded to {site}: {url}", flush=True)
+
+
+@app.command
+def mux(episodes: list[str]) -> None:
+    """Mux episode folders. Use '*' to mux every discovered episode."""
+    mux_config, config = settings()
+    for episode in episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d")):
+        print(f"Muxing {episode}...", flush=True)
+        print(f"Created {mux_episode(episode)}", flush=True)
+
+
+@app.command
+def torrent(episode: str) -> None:
+    """Create an episode torrent, or use '*' for the complete output folder."""
+    mux_config, config = settings()
+    out_dir = ROOT / mux_config["out_dir"]
+    if episode == "*":
+        source = out_dir
+    else:
+        episode = episodes_for([episode], config["episode_glob"], mux_config.get("episode_format", "02d"))[0]
+        source = find_episode_output(episode, out_dir, config["output_glob"])
+    create_torrent(source, ROOT / config["torrent_dir"], config["trackers"])
+
+
+@app.command
+def upload(episodes: list[str] | None = None, *, file: Path | None = None, site: list[str] | None = None) -> None:
+    """Upload existing episode torrents, or pass --file for a specific torrent.
+
+    --site may be repeated to override the configured upload sites.
+    """
+    mux_config, config = settings()
+    sites = selected_sites(config, site)
+    if file is not None:
+        if episodes:
+            raise ValueError("Use episode identifiers or --file, not both.")
+        paths = [file]
+    else:
+        chosen = episodes_for(episodes or [], config["episode_glob"], mux_config.get("episode_format", "02d"))
+        paths = [find_episode_torrent(ep, ROOT / config["torrent_dir"], config["output_glob"]) for ep in chosen]
+    for path in paths:
+        publish(path, sites, config)
+
+
+@app.command
+def release(episodes: list[str], *, site: list[str] | None = None) -> None:
+    """Mux and upload episodes; '*' releases the entire output folder as a batch.
+
+    --site may be repeated to override the configured upload sites.
+    """
+    mux_config, config = settings()
+    chosen = episodes_for(episodes, config["episode_glob"], mux_config.get("episode_format", "02d"))
+    sites = selected_sites(config, site)
+    torrent_dir = ROOT / config["torrent_dir"]
+    batch = episodes == ["*"]
+    for episode in chosen:
+        print(f"Muxing {episode}...", flush=True)
+        output = mux_episode(episode)
+        print(f"Created {output}", flush=True)
+        if not batch:
+            path = create_torrent(output, torrent_dir, config["trackers"])
+            publish(path, sites, config)
+    if batch:
+        path = create_torrent(ROOT / mux_config["out_dir"], torrent_dir, config["trackers"])
+        publish(path, sites, config)
+
+
+def _run(command: App) -> None:
+    os.chdir(ROOT)
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    try:
+        command()
+    except (ValueError, OSError, RuntimeError, TorfError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+def main() -> None:
+    _run(app)
+
+
+def mux_main() -> None:
+    _run(App(name="mux", default_command=mux, version=_version))
+
+
+def torrent_main() -> None:
+    _run(App(name="torrent", default_command=torrent, version=_version))
+
+
+def upload_main() -> None:
+    _run(App(name="upload", default_command=upload, version=_version))
+
+
+def release_main() -> None:
+    _run(App(name="release", default_command=release, version=_version))
+
+
+if __name__ == "__main__":
+    main()
