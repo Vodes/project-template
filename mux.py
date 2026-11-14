@@ -1,6 +1,6 @@
 """Edit this script to customize how each episode is muxed.
 
-The usual project settings and input patterns live in pyproject.toml.  This
+The usual project settings and input patterns live in muxtools.toml.  This
 function is called once for each episode selected on the command line.
 """
 

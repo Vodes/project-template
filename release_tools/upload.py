@@ -1,6 +1,6 @@
 """Upload an existing torrent to Nyaa or nekoBT.
 
-Tracker settings come from pyproject.toml; credentials come from the environment or a dotenv file.
+Tracker settings come from muxtools.toml; credentials come from the environment or a dotenv file.
 The two services have different APIs, so their requests intentionally stay separate.
 """
 
@@ -90,7 +90,7 @@ def _nekobt(torrent: Path, config: Mapping[str, Any], *, env_file: str | Path = 
     key = _credential("NEKOBT_API_KEY", env_file=env_file)
     level = config.get("level")
     if type(level) is not int or not -1 <= level <= 3:
-        raise UploadError("Set nekoBT's subtitle level to an integer from -1 to 3 in pyproject.toml.")
+        raise UploadError("Set nekoBT's subtitle level to an integer from -1 to 3 in muxtools.toml.")
     fields: dict[str, Any] = {
         "torrent": base64.b64encode(torrent.read_bytes()).decode("ascii"),
         "title": config.get("title", torrent.stem),

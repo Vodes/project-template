@@ -18,9 +18,9 @@ def output_dir_for(episode: str, out_dir: str | Path, specials: Mapping[str, obj
     key, default = ("nc_folder", "Extras") if episode.upper().startswith("NC") else ("folder", "Specials")
     folder = (specials or {}).get(key, default)
     if not isinstance(folder, str):
-        raise ValueError(f"[tool.muxtools.specials] {key} must be a folder name")
+        raise ValueError(f"[muxtools.specials] {key} must be a folder name")
     relative = Path(folder)
     target = root / relative
     if relative.is_absolute() or relative.drive or not target.resolve().is_relative_to(root.resolve()):
-        raise ValueError(f"[tool.muxtools.specials] {key} must stay inside out_dir")
+        raise ValueError(f"[muxtools.specials] {key} must stay inside out_dir")
     return target

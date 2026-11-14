@@ -14,6 +14,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from cyclopts import App
+from muxtools.config import discover_config
 from torf import TorfError
 
 from .env import get_env_attr
@@ -25,19 +26,17 @@ from .upload import upload_torrent
 
 def _project_root() -> Path:
     package_root = Path(__file__).resolve().parent.parent
-    if (package_root / "pyproject.toml").is_file():
-        return package_root
     for directory in (Path.cwd(), *Path.cwd().parents):
-        path = directory / "pyproject.toml"
-        if path.is_file():
+        if (directory / "muxtools.toml").is_file():
+            return directory
+        pyproject = directory / "pyproject.toml"
+        if pyproject.is_file():
             try:
-                with path.open("rb") as file:
+                with pyproject.open("rb") as file:
                     tool = tomllib.load(file).get("tool", {})
             except (OSError, tomllib.TOMLDecodeError):
-                if (directory / "mux.py").is_file():
-                    return directory
-                continue
-            if "muxtools" in tool and "template" in tool:
+                return directory
+            if isinstance(tool, dict) and "muxtools" in tool:
                 return directory
     return package_root
 
@@ -46,8 +45,15 @@ ROOT = _project_root()
 
 
 def _version() -> str:
-    with (ROOT / "pyproject.toml").open("rb") as file:
-        return str(tomllib.load(file)["project"]["version"])
+    path = ROOT / "pyproject.toml"
+    try:
+        with path.open("rb") as file:
+            project = tomllib.load(file).get("project")
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Cannot read project version from {path}: {exc}") from exc
+    if not isinstance(project, dict) or "version" not in project:
+        raise ValueError(f"Cannot read project version from {path}: missing [project] version.")
+    return str(project["version"])
 
 
 app = App(help="Mux episodes and prepare or upload releases. Use '*' for all episodes.", version=_version)
@@ -74,9 +80,31 @@ def mux_episode(episode: str) -> Path:
 
 
 def settings() -> tuple[dict[str, Any], dict[str, Any]]:
-    with (ROOT / "pyproject.toml").open("rb") as file:
-        tool = tomllib.load(file)["tool"]
-    return tool["muxtools"], tool["template"]
+    path = ROOT / "muxtools.toml"
+    document = None
+    if path.is_file():
+        try:
+            with path.open("rb") as file:
+                document = tomllib.load(file)
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Cannot load project configuration {path}: {exc}") from exc
+        if "muxtools" not in document:
+            raise ValueError(f"No [muxtools] section in {path}.")
+    try:
+        project = discover_config(start=ROOT)
+    except (OSError, TypeError, ValueError) as exc:
+        if "Ambiguous muxtools configuration" in str(exc):
+            raise ValueError("Move the old settings into muxtools.toml and remove [tool.muxtools] and [tool.template] from pyproject.toml.") from exc
+        raise ValueError(f"Cannot load project configuration in {ROOT} (muxtools.toml or pyproject.toml): {exc}") from exc
+    if project is not None and project.path != path.resolve():
+        raise ValueError(f"Unsupported configuration {project.path}. Move [tool.muxtools] settings to {path} under [muxtools].")
+    if project is None:
+        raise ValueError(f"No [muxtools] section in {path}.")
+    assert document is not None
+    template = document.get("template")
+    if not isinstance(template, dict):
+        raise ValueError(f"Missing or invalid [template] section in {path}.")
+    return project.settings.model_dump(), template
 
 
 def episodes_for(
@@ -174,7 +202,7 @@ def _output_glob(episode: str, mux_config: dict[str, Any], config: dict[str, Any
 def selected_sites(config: dict[str, Any], sites: list[str] | None) -> list[str]:
     selected = sites if sites else config.get("upload_sites", [])
     if not selected:
-        raise ValueError("No upload sites selected. Set upload_sites in pyproject.toml or pass --site.")
+        raise ValueError("No upload sites selected. Set upload_sites in muxtools.toml or pass --site.")
     if len(set(selected)) != len(selected) or any(site not in ("nyaa", "nekobt") for site in selected):
         raise ValueError("Sites must be 'nyaa' and/or 'nekobt', without duplicates.")
     for site in selected:
@@ -185,7 +213,7 @@ def selected_sites(config: dict[str, Any], sites: list[str] | None) -> list[str]
         if site == "nekobt":
             level = config.get("nekobt", {}).get("level")
             if type(level) is not int or not -1 <= level <= 3:
-                raise ValueError("Set nekoBT's subtitle level to an integer from -1 to 3 in pyproject.toml.")
+                raise ValueError("Set nekoBT's subtitle level to an integer from -1 to 3 in muxtools.toml.")
     return list(selected)
 
 

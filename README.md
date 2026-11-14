@@ -13,7 +13,7 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
    uv run mt bin sync
    ```
 
-3. In `pyproject.toml`, set `show_name` and `group` in `[tool.muxtools]`.
+3. In `muxtools.toml`, set `show_name` and `group` in `[muxtools]`.
    Adjust paths and subtitle settings if needed. `$group$`, `$show$`, `$ep$`,
    and `$crc32$` in `out_name` are muxtools tokens.
 4. Put source videos in `video/` and each episode's ASS files in a root folder
@@ -32,16 +32,16 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
    ```
 
    The default `video_glob` matches filenames ending exactly in
-   ` - S01E01.mkv`, ` - S01E02.mkv`, and so on; change it in `pyproject.toml`
+   ` - S01E01.mkv`, ` - S01E02.mkv`, and so on; change it in `muxtools.toml`
    for other names.
 
 `episode_format = "02d"` formats numeric arguments such as `1` and `01` as
 `01` for the folder name and `$ep$`. Use `"03d"` for `001` folders. Discovered
 numeric folders must match this format. For season 2, change `S01E` to `S02E`
-in `[tool.muxtools]`'s `video_glob`, `out_name`, and `mkv_title_naming`, and
-in `[tool.template]`'s `output_glob`.
+in `[muxtools]`'s `video_glob`, `out_name`, and `mkv_title_naming`, and
+in `[template]`'s `output_glob`.
 Specials have their own `patterns`, `video_glob`, `out_name`,
-`mkv_title_naming`, and `output_glob` under `[tool.muxtools.specials]`.
+`mkv_title_naming`, and `output_glob` under `[muxtools.specials]`.
 Patterns recognize folders during wildcard discovery; any explicitly selected
 nonnumeric identifier is treated as a special. Adjust these settings for your
 folder and filename conventions. Specials without ASS files can be muxed.
@@ -82,7 +82,7 @@ Quote `'*'` so your shell does not expand it. By default, discovery includes
 numbered root folders and recognized special folders. For `mux '*'` and
 `release '*'`, recognized specials without matching videos are reported and
 skipped. `upload '*'` does not require videos, but each discovered folder must
-have an existing torrent. Set a nonempty `[tool.template].episode_glob` to
+have an existing torrent. Set a nonempty `[template].episode_glob` to
 choose other folders; their videos are checked when muxing. Do not combine
 `'*'` with individual episodes.
 
@@ -97,7 +97,7 @@ premux/
 └── Specials/[Group] Example Show - OVA1 [CRC].mkv
 ```
 
-Change `nc_folder` and `folder` in `[tool.muxtools.specials]` to choose other
+Change `nc_folder` and `folder` in `[muxtools.specials]` to choose other
 folder names relative to `out_dir`. If you already have specials in the root,
 move them to the corresponding folder before creating individual torrents.
 **Batch torrents use the entire `out_dir` as-is**, including old files and
@@ -110,7 +110,7 @@ symbolic links.
 
 ## Torrents and uploads
 
-Configure `trackers` in `[tool.template]`. If you change either `out_name`,
+Configure `trackers` in `[template]`. If you change either `out_name`,
 update its corresponding `output_glob` to match exactly one mux; it must
 contain `$ep$`.
 This is a filename glob, so square brackets are special: use `*` around a CRC
@@ -118,8 +118,8 @@ or escape the brackets. `$ep$` in video and output patterns is the formatted
 folder name.
 
 Uploads are disabled by default. Set `upload_sites = ["nyaa", "nekobt"]` (or
-just the site you use) in `[tool.template]`, and configure metadata in
-`[tool.template.nyaa]` and `[tool.template.nekobt]`. nekoBT requires a subtitle
+just the site you use) in `[template]`, and configure metadata in
+`[template.nyaa]` and `[template.nekobt]`. nekoBT requires a subtitle
 `level` ([level guide](https://wiki.nekobt.to/info/sub-levels/));
 Nyaa uploads are hidden by default. Copy `.env.example` to `.env` and fill in
 the credentials for your sites. `.env` is ignored by Git; existing shell
