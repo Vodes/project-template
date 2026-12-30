@@ -1,7 +1,6 @@
 # muxtools dirs and files
 _binaries/
 .muxtools/
-premux/
 torrents/
 context/
 _workdir/

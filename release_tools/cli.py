@@ -16,7 +16,7 @@ from torf import TorfError
 
 from .episodes import episode_settings, is_special, select_episodes
 from .files import find_file
-from .names import output_glob, render_title
+from .names import expand_out_dir, output_glob, render_title
 from .torrent import create_torrent, new_torrent_path, torrent_path
 from .upload import check_site, upload_torrent
 
@@ -40,6 +40,7 @@ def settings() -> tuple[dict[str, Any], dict[str, Any]]:
     # muxtools silently drops tokens for settings that aren't strings.
     if not isinstance(project.get("season", ""), str):
         raise ValueError('season must be quoted in muxtools.toml, for example season = "01".')
+    project["out_dir"] = expand_out_dir(project)
     return project, template
 
 

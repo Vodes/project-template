@@ -8,7 +8,7 @@ from typing import Any
 from muxtools import Setup
 
 from .files import find_files
-from .names import expand_glob
+from .names import expand_glob, expand_out_dir, expand_out_name
 
 
 def is_special(episode: str) -> bool:
@@ -17,18 +17,21 @@ def is_special(episode: str) -> bool:
 
 
 def episode_settings(episode: str, settings: Mapping[str, Any]) -> dict[str, Any]:
-    """Return [muxtools] settings for one episode, with specials overrides and video_glob tokens applied."""
+    """Return [muxtools] settings for one episode, with specials overrides and out_dir/video_glob tokens applied."""
     result = dict(settings)
+    result["out_dir"] = expand_out_dir(settings)
     if is_special(episode):
         specials = settings.get("specials", {})
         result.update({key: specials[key] for key in ("video_glob", "out_name", "mkv_title_naming") if key in specials})
 
         key, default = ("nc_folder", "Extras") if episode.upper().startswith("NC") else ("folder", "Specials")
-        root = Path(settings["out_dir"])
+        root = Path(result["out_dir"])
         target = root / specials.get(key, default)
         if not target.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"[muxtools.specials] {key} must stay inside out_dir.")
         result["out_dir"] = str(target)
+    if "out_name" in result:
+        result["out_name"] = expand_out_name(result["out_name"], settings)
     if "video_glob" in result:
         result["video_glob"] = expand_glob(result["video_glob"], settings, episode)
     return result
@@ -56,8 +59,12 @@ def _format_episode(episode: str, episode_format: str) -> str:
 
 def _discover(settings: Mapping[str, Any], root: Path, episode_format: str, require_video: bool) -> list[str]:
     patterns = settings.get("specials", {}).get("patterns", [])
+    # A show name such as "Spy x Family" could otherwise make the output folder look like a special.
+    output = Path(expand_out_dir(settings)).parts[0].casefold()
     episodes = []
     for name in sorted(path.name for path in root.iterdir() if path.is_dir()):
+        if name.casefold() == output:
+            continue
         if not is_special(name):
             expected = _format_episode(name, episode_format)
             if name != expected:

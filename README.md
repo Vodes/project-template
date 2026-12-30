@@ -37,8 +37,9 @@ Specials use their own `video_glob`, `out_name`, and `mkv_title_naming` under
 `$ep$`.<br>
 Use `"03d"` for `001` folders. Discovered numeric folders must match the format.
 
-Names, `video_glob`, and upload titles can use `$show$`, `$ep$`, and any text
-setting from `[muxtools]`, such as `$group$` or `$season$`.
+Names, `video_glob`, `out_dir`, and upload titles can use `$show$` and any text
+setting from `[muxtools]`, such as `$group$` or `$season$`.<br>
+`$ep$` works everywhere except `out_dir` and `batch_title`.
 
 To include episode titles in the MKV title, set `tmdb_id` to the number in the
 show's TMDB URL, such as `95479` for `themoviedb.org/tv/95479`.<br>
@@ -94,7 +95,7 @@ Put needed fonts in the project folder; system fonts aren't searched.
 Individual and batch muxes use the same layout:
 
 ```text
-premux/
+[Group] Example Show S01/
 ├── [Group] Example Show - S01E01 [CRC].mkv
 ├── Extras/[Group] Example Show - NCOP1 [CRC].mkv
 └── Specials/[Group] Example Show - OVA1 [CRC].mkv
@@ -108,8 +109,9 @@ Change `nc_folder` and `folder` under
 **A batch torrent contains every file in `out_dir`, including old or extra
 files.** Check the folder before using `--batch`.
 
-Set `out_dir` before muxing to choose the batch folder and torrent name, for
-example `out_dir = "[Group] Example Show Batch"`.<br>
+`out_dir` is also the batch torrent's name, so set it before muxing.<br>
+Characters that filenames can't contain, such as `:`, are dropped from token
+values in `out_dir` and `out_name`. Titles keep them.<br>
 Torrents go to `torrents/` by default and aren't overwritten.<br>
 The torrent folder must be outside `out_dir`;
 batch folders must contain non-empty data and cannot contain links or junctions.
