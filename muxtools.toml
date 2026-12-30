@@ -2,15 +2,16 @@
 [muxtools]
 show_name = "Example Show"
 group = "Group"
+season = "01" # Used by $season$ below.
+tmdb_id = 0 # Number in the show's TMDB URL; fills $title$ with the episode title. 0 disables it.
 episode_format = "02d" # Python format specifier: 1 becomes 01.
 out_dir = "premux"
-# Update these names and the output_glob below for your season.
-out_name = "[$group$] $show$ - S01E$ep$ [$crc32$]"
-mkv_title_naming = "$show$ - S01E$ep$"
+out_name = "[$group$] $show$ - S$season$E$ep$ [$crc32$]"
+mkv_title_naming = "$show$ - S$season$E$ep$ - $title$" # Title inside the MKV.
 clean_work_dirs = true
 debug = false
 video_dir = "video"
-video_glob = "* - S01E$ep$.mkv" # Matches source filenames.
+video_glob = "* - S$season$E$ep$.mkv" # Matches source filenames.
 subtitle_glob = "*.ass" # Matching subtitles are merged.
 subtitle_name = "English"
 subtitle_language = "en"
@@ -22,7 +23,6 @@ nc_folder = "Extras" # Relative to out_dir; used for NC* specials.
 video_glob = "* - $ep$.mkv"
 out_name = "[$group$] $show$ - $ep$ [$crc32$]"
 mkv_title_naming = "$show$ - $ep$"
-output_glob = "* - $ep$ *.mkv"
 
 [muxtools.binaries]
 prefer = "global"
@@ -30,11 +30,10 @@ packages = ["ffmpeg>=9.0.2-r2", "mkvtoolnix>=102.0"]
 
 # Settings for the project commands.
 [template]
-episode_glob = "" # Empty discovers numbered folders and recognized specials.
-output_glob = "* - S01E$ep$ *.mkv"
-episode_title = "[$group$] $show$ - S01E$ep$"
+# Titles shown on Nyaa and nekoBT. The title inside the MKV is mkv_title_naming above.
+episode_title = "[$group$] $show$ - S$season$E$ep$"
 special_title = "[$group$] $show$ - $ep$"
-batch_title = "[$group$] $show$ S01"
+batch_title = "[$group$] $show$ S$season$"
 torrent_dir = "torrents"
 trackers = [
     "https://tracker.nekobt.to/api/tracker/public/announce",

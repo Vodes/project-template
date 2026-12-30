@@ -12,7 +12,7 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
    uv run mt bin sync
    ```
 
-3. In `muxtools.toml`, set `show_name` and `group` under `[muxtools]`.
+3. In `muxtools.toml`, set `show_name`, `group`, and `season` under `[muxtools]`.
 4. Put source videos in `video/` and each episode's ASS files in a root folder:
 
    ```text
@@ -30,16 +30,20 @@ Mux episodes, create torrents, and optionally upload releases to Nyaa and nekoBT
 The default `video_glob` matches filenames ending in ` - S01E01.mkv`,
 ` - S01E02.mkv`, and so on.<br>
 Change it in `muxtools.toml` for other filenames.<br>
-Specials use their own `video_glob`, `out_name`, `mkv_title_naming`, and
-`output_glob` under `[muxtools.specials]`.
+Specials use their own `video_glob`, `out_name`, and `mkv_title_naming` under
+`[muxtools.specials]`.
 
 `episode_format = "02d"` formats `1` and `01` as `01` for the folder name and
 `$ep$`.<br>
 Use `"03d"` for `001` folders. Discovered numeric folders must match the format.
 
-For season 2, change `S01E` to `S02E` in `[muxtools]`'s `video_glob`,
-`out_name`, and `mkv_title_naming`, and in `[template]`'s `output_glob` and
-`episode_title`. Change `S01` to `S02` in `batch_title` too.
+Names, `video_glob`, and upload titles can use `$show$`, `$ep$`, and any text
+setting from `[muxtools]`, such as `$group$` or `$season$`.
+
+To include episode titles in the MKV title, set `tmdb_id` to the number in the
+show's TMDB URL, such as `95479` for `themoviedb.org/tv/95479`.<br>
+This fills `$title$` in `mkv_title_naming` for numbered episodes, using `season`.
+Without it, `$title$` is left out with a warning.
 
 ## Muxing
 
@@ -52,26 +56,31 @@ uv run mux 1                 # Mux one episode
 uv run mux 1 2               # Mux selected episodes
 uv run mux NCOP1             # Mux one special
 uv run mux '*'               # Mux all discovered episodes
-uv run torrent 1             # Torrent one existing mux
-uv run torrent '*'           # Torrent the entire output folder
-uv run upload 1              # Upload an existing episode torrent
-uv run upload '*'            # Upload each discovered episode torrent
-uv run upload --file 'torrents/my-batch.torrent'
+uv run torrent 1             # Torrent an existing mux
+uv run upload 1              # Upload an existing torrent
 uv run upload 1 --site nyaa  # Override configured sites; --site can be repeated
 uv run release 1 2           # Mux, torrent, and upload each episode separately
-uv run release '*'           # Mux all discovered episodes and upload one batch
 ```
 
-Quote `'*'` so your shell does not expand it; don't combine it with episode
-identifiers.<br>
-By default, discovery includes numbered folders and specials
-matching `[muxtools.specials].patterns`.
+Every command accepts several episodes, or `'*'` to handle each episode
+separately.<br>
+Quote `'*'` so your shell does not expand it.
 
-For `mux '*'` and `release '*'`, recognized specials without matching videos
-are reported and skipped.<br>
-`upload '*'` doesn't need videos, but each discovered folder must have a torrent.<br>
-Set `[template].episode_glob` to choose other folders; their videos are checked
-when muxing. Any explicitly selected nonnumeric identifier is treated as a special.
+For a batch, use `--batch` instead of episodes:
+
+```sh
+uv run release --batch       # Mux all episodes, then upload one batch torrent
+
+# Or step by step:
+uv run mux '*'
+uv run torrent --batch
+uv run upload --batch
+```
+
+`'*'` and `release --batch` include numbered folders and specials matching
+`[muxtools.specials].patterns`. Other folders can be muxed by name as specials.<br>
+Specials without a matching video are reported and skipped, except by
+`upload '*'`, which needs a torrent for every folder.
 
 Matching ASS files are merged in path order, so keep backups and alternate
 tracks outside the matching files.<br>
@@ -97,7 +106,7 @@ Change `nc_folder` and `folder` under
 `[muxtools.specials]` to use different folder names.
 
 **A batch torrent contains every file in `out_dir`, including old or extra
-files.** Check the folder before running `torrent '*'` or `release '*'`.
+files.** Check the folder before using `--batch`.
 
 Set `out_dir` before muxing to choose the batch folder and torrent name, for
 example `out_dir = "[Group] Example Show Batch"`.<br>
@@ -105,10 +114,9 @@ Torrents go to `torrents/` by default and aren't overwritten.<br>
 The torrent folder must be outside `out_dir`;
 batch folders must contain non-empty data and cannot contain links or junctions.
 
-If you change either `out_name`, update its corresponding `output_glob` to
-match exactly one mux.<br>
-The glob must contain `$ep$`; use `*` around a CRC or
-escape square brackets, which have special meaning in globs.
+`torrent` and `upload` find files by `out_name`, so change names there rather
+than in `mux.py`, and keep `$ep$` in them.<br>
+If an episode has several muxes with different CRCs, remove the old ones first.
 
 ## Uploads
 
@@ -129,21 +137,12 @@ Set `episode_title`, `special_title`, and `batch_title` under `[template]` to
 choose upload titles for both sites. For example:
 
 ```toml
-batch_title = "[$group$] $show$ S01 v2 (BD 1080p HEVC) [Dual Audio] | Sorcery Fight S1"
+batch_title = "[$group$] $show$ S$season$ v2 (BD 1080p HEVC) [Dual Audio] | Sorcery Fight S1"
 ```
 
-Title tokens use string values from `[muxtools]`: `$show$` uses `show_name`,
-`$group$` uses `group`, and `$ep$` is available for episodes and specials.<br>
-Put tokens directly in the title; settings containing other tokens cannot be
-used.<br>
-Media, CRC, and TMDB metadata are not filled in automatically; unknown
-tokens stop the upload.
-
-`upload '*'` uses individual titles; `release '*'` uses the batch title.<br>
-With `upload --file`, folder torrents use the batch title and single-file
-torrents use their filename.<br>
-Set `name` in `[template.nyaa]` or `title` in
-`[template.nekobt]` to override the shared title for that site.
+`--batch` uses `batch_title`, which cannot contain `$ep$`.<br>
+Media, CRC, and TMDB tokens aren't available in titles; unknown tokens stop the
+upload.
 
 nekoBT checks uploads first. Resolve any warnings or set
 `ignore_warnings = true` to upload despite them.
@@ -170,7 +169,7 @@ subtitle = extract_subtitle(video, lang="en")
 `find_file` requires one match; `find_files` requires at least one.<br>
 See the helper docstrings for options. `get_env_attr` can read `.env` values.
 
-Run `uv run fansub --help` or `uv run torrent --help` for command options.
+Run `uv run upload --help`, or `--help` on any other command, for its options.
 
 - [Muxtools guide and examples](https://muxtools.vodes.pw/)
 - [Muxtools binary management](https://muxtools.vodes.pw/guide/binary-management/)

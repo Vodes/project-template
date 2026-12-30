@@ -10,7 +10,6 @@ dependencies = [
 ]
 
 [project.scripts]
-fansub = "release_tools.cli:main"
 mux = "release_tools.cli:mux_main"
 torrent = "release_tools.cli:torrent_main"
 upload = "release_tools.cli:upload_main"
